@@ -13,9 +13,9 @@ authors = [
 ]
 
 requires-python = ">=3.12"
-;dependencies = [
-;    "py-radix",
-;]
+dependencies = [
+    "py-radix",
+]
 
 [project.scripts]
 
