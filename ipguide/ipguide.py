@@ -7,8 +7,7 @@ import time
 import pickle
 import time
 import subprocess
-from pytricia import PyTricia
-
+import radix
 
 
 
@@ -60,7 +59,7 @@ class IPGuide:
 
         if self.pickle is None or not self.pickle.exists() or self.pickle.stat().st_mtime < self.filename.stat().st_mtime:
             logging.debug(f"Loading the ip.guide data from {self.filename}")
-            self.database = {'network': PyTricia(128),
+            self.database = {'network':radix.Radix(),
                              'asn': {},
                              'country': {}}
 
@@ -75,7 +74,9 @@ class IPGuide:
                                     '::1/128', 'fc00::/7', 'fe80::/10']
                         for pnet in private:
                             #self.database['network'].insert(pnet, (pnet, 0, '*'))
-                            self.database['network'].insert(pnet, (pnet, 0, '*'))
+                            #self.database['network'].insert(pnet, (pnet, 0, '*'))
+                            rnode = self.database['network'].add(pnet)
+                            rnode.data['data'] = (pnet, 0, '*')
                         self.database['asn'][0] = {
                             'name': 'Locally routed network',
                             'country': '*',
@@ -86,7 +87,9 @@ class IPGuide:
 
                     asn = int(row[1])
                     #self.database['network'].insert(row[0], (row[0], asn, row[3]))
-                    self.database['network'].insert(row[0], (row[0], asn, row[3]))
+                    #self.database['network'].insert(row[0], (row[0], asn, row[3]))
+                    rnode = self.database['network'].add(row[0])
+                    rnode.data['data'] = (row[0], asn, row[3])
                     if asn not in self.database['asn']:
                         self.database['asn'][asn] = {
                             'name': row[2],
@@ -99,7 +102,6 @@ class IPGuide:
                     self.database['country'][row[3]].append(asn)
 
             if self.pickle is not None:
-                self.database['network'].freeze()
                 with open(self.pickle, "wb") as f:
                     pickle.dump(self.database, f)
 
@@ -110,7 +112,9 @@ class IPGuide:
 
     def find_network(self, ip):
         """return the (cidr, asn, country) triple for the given IP, or None"""
-        return self.database['network'].get(ip, None)
+        #return self.database['network'].get(ip, None)
+        rnode = self.database['network'].search_best(ip)
+        return rnode.data['data']
     
 
     def networks_for_asn(self, asn):
