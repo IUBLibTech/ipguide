@@ -1,6 +1,32 @@
 [project]
 name = "ipguide"
-version = "2025.05.12"
-description = "fast library for accessing ipguide data"
+version = "2026.12.07"
+description = "A fast library for accessing ipguide data"
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",   
+]
+authors = [
+    {name = "Brian Wheeler", email="bdwheele@iu.edu"},
+]
+
+requires-python = ">=3.12"
+dependencies = [
+    "pytricia,
+]
+
+[project.scripts]
+
+[project.urls]
+Homepage = "https://github.com/IUBLibTech/ipguide"
+Repository = "https://github.com/IUBLibTech/ipguide.git"
+Issues = "https://github.com/IUBLibTech/ipguide/issues"
+
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+
