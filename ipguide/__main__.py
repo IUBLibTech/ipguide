@@ -68,6 +68,17 @@ def main():
     nets = list(ipaddress.collapse_addresses(nets))
     print(f"Time to collapse block list: {time.time() - stime}, Number of nets: {len(nets)}")
 
+    print("Test against current block list on banana")
+    stime = time.time()
+    nets = ipg.get_networks([
+        "ASN:45102", "ASN:16509", "ASN:55967", "ASN:9808", "ASN:4134", "ASN:4837",
+        "ASN:17816", "ASN:4808", "ASN:24547", "ASN:45899", "45.32.99.125", "ASN:207990",
+        "ASN:203020", "ASN:204287"
+    ], as_ipnet=True)
+    print(f"Time to load block list: {time.time() - stime}, Number of nets: {len(nets)}")
+    stime = time.time()
+    nets = list(ipaddress.collapse_addresses(nets))
+    print(f"Time to collapse block list: {time.time() - stime}, Number of nets: {len(nets)}")
 
 
 if __name__ == "__main__":
