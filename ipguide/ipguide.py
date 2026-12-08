@@ -10,11 +10,11 @@ import subprocess
 import radix
 import logging
 from tempfile import TemporaryDirectory
-from ipaddress import IPv4Network, IPv4Address, collapse_addresses
+from ipaddress import IPv4Network, IPv4Address
 
 class IPGuide:
     """This is the main IPGuide Database"""
-    def __init__(self, filename, download: bool=True, max_age_days: float=7):
+    def __init__(self, filename, max_age_days: float=7):
         """Initialize the ip.guide database.  Optionally download the data if needed, pickle it for
         faster future starts, and refresh it if it's too old"""
         self.filename = Path(filename)
