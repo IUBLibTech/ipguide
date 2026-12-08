@@ -11,6 +11,7 @@ import radix
 import logging
 from tempfile import TemporaryDirectory
 from ipaddress import IPv4Network, IPv4Address
+from typing import Union
 
 class IPGuide:
     """This is the main IPGuide Database"""
@@ -128,7 +129,7 @@ class IPGuide:
             pickle.dump(self.database, f)
 
 
-    def find_asn(self, ip: str | IPv4Address):
+    def find_asn(self, ip: Union[str, IPv4Address]):
         """Return the (CIDR, ASN, country) for the IP or None if it doesn't exist"""
         rnode = self.database['network'].search_best(str(ip))
         if rnode is None:
@@ -155,7 +156,7 @@ class IPGuide:
             return self.database['asn'][asn].get('ipnetworks' if as_ipnet else 'networks', [])
 
 
-    def get_networks(self, spec: list[str] | str, as_ipnet: bool=False) -> list[str | IPv4Network]:
+    def get_networks(self, spec: Union[list[str], str], as_ipnet: bool=False) -> list[Union[str, IPv4Network]]:
         """Get networks based on (an | a list of) IP or an ASN:id value.  
         If as_ipnet is set, return them as IPv4Network objects."""
         try:

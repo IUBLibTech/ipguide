@@ -1,6 +1,6 @@
 [project]
 name = "ipguide"
-version = "0.4.0"
+version = "0.4.1"
 description = "A fast library for accessing ipguide data"
 readme = "README.md"
 license = "Apache-2.0"
