@@ -8,147 +8,172 @@ import pickle
 import time
 import subprocess
 import radix
-
-
+import logging
+from tempfile import TemporaryDirectory
+from ipaddress import IPv4Network, IPv4Address, collapse_addresses
 
 class IPGuide:
     """This is the main IPGuide Database"""
-    def __init__(self, filename, download: bool=True, use_pickle: bool=True, max_age_days: float=7):
+    def __init__(self, filename, download: bool=True, max_age_days: float=7):
         """Initialize the ip.guide database.  Optionally download the data if needed, pickle it for
         faster future starts, and refresh it if it's too old"""
         self.filename = Path(filename)
-        self.pickle = Path(filename).with_suffix(".pickle") if use_pickle else None
         self.database = None  
+        self.version = "0.4.0"
+        self.date = None
 
-        if not self.filename.exists():
-            # the database doesn't exist, so we probably need to download it.
-            if not download:
-                raise FileNotFoundError(f"IP Guide data file {filename} can't be found and download was disabled")            
-            logging.debug(f"Retrieving {self.filename} from ip.guide since it's missing")
-            self.download_database()    
-        else:
-            # we have a database, let's check to see if it needs refreshed...
-            if time.time() - self.filename.stat().st_mtime > (max_age_days * (24 * 3600)):
-                # it's pretty old, let's try to get a new copy
-                try:
-                    logging.debug(f"Retrieving {self.filename} from ip.guide since it's out of date")
-                    self.download_database()
-                except Exception as e:
-                    logging.warning(f"Cannot refresh the database because {e}. Using previous database")
+        valid = False
+        if self.filename.exists():
+            # check to see if the filename can be loaded.
+            try:
+                self.load_database()
+                age = (time.time() - self.database.get('update', 0)) / (24 * 3600)
+                if age > max_age_days:
+                    logging.warning(f"Database is {age} days old, should be less than {max_age_days}")
+                else:
+                    valid = True
+            except Exception as e:
+                logging.warning(f"Cannot load {self.filename}: {e}")
 
-        # at this point we should have a raw CSV file that is up to date. 
-        self.load_database()
-        
-        
-    def download_database(self):
-        """Download the database file if possible"""
-        try:
-            tmpfile = self.filename.with_suffix(".new")        
-            logging.debug(f"Refreshing bulk IP Guide data into temp file: {tmpfile}")                
-            subprocess.run(['curl', '-o', str(tmpfile), 'https://ip.guide/bulk/networks.csv'],
-                            check=True)
-            tmpfile.rename(self.filename)
-        except Exception as e:
-            logging.exception("Can't refresh ip.guide data: {e}")
+        if not valid:
+            # we need to build the database anew.
+            stime = time.time()
+            self.build_database()
+            logging.debug(f"Rebuild database in {time.time() - stime} seconds")
 
 
     def load_database(self):
         """Load the database data.  Use the pickled version if it's available"""
         if not self.filename.exists():
             raise FileNotFoundError(f"Cannot find the IPGuide source csv: {self.filename}")
+        
+        logging.debug("Loading pickled ip.guide data")
+        with open(self.filename, "rb") as f:
+            db = pickle.load(f)
 
-        if self.pickle is None or not self.pickle.exists() or self.pickle.stat().st_mtime < self.filename.stat().st_mtime:
-            logging.debug(f"Loading the ip.guide data from {self.filename}")
-            self.database = {'network':radix.Radix(),
+        # check the version
+        dbversion = db.get('version', None)
+        if dbversion != self.version:            
+            raise Exception(f"Version mismatch on database.  Got database version {dbversion}, expected {self.version}")
+            
+        self.database = db
+            
+
+    def build_database(self):
+        "build a new database file"
+
+        logging.info("Loading the source data from ip.guide")
+        with TemporaryDirectory() as tmpdir:
+            try:
+                tmpfile = f"{tmpdir}/network.csv"
+                logging.debug(f"Refreshing bulk IP Guide data into temp file: {tmpfile}")                
+                subprocess.run(['curl', '-o', str(tmpfile), 'https://ip.guide/bulk/networks.csv'],
+                                check=True)                
+            except Exception as e:
+                logging.exception(f"Can't refresh ip.guide data: {e}")
+                raise
+
+            logging.debug(f"Loading the ip.guide data from {tmpfile}")
+            self.database = {'version': self.version,
+                             'update': time.time(),
+                             'network':radix.Radix(),
                              'asn': {},
                              'country': {}}
 
-            with open(self.filename, newline='') as cfile:
+            with open(tmpfile, newline='') as cfile:
                 reader = csv.reader(cfile)
                 for row in reader:
                     if row[0] == 'network':
                         # this is the header, but we'll use this opportunity
                         # to include records for the private networks.                        
                         private = ['10.0.0.0/8', '127.0.0.0/8',
-                                    '172.16.0.0/12', '192.168.0.0/16',
-                                    '::1/128', 'fc00::/7', 'fe80::/10']
+                                    '172.16.0.0/12', '192.168.0.0/16']
+                        # IPv6: '::1/128', 'fc00::/7', 'fe80::/10'
                         for pnet in private:
-                            #self.database['network'].insert(pnet, (pnet, 0, '*'))
-                            #self.database['network'].insert(pnet, (pnet, 0, '*'))
                             rnode = self.database['network'].add(pnet)
                             rnode.data['data'] = (pnet, 0, '*')
                         self.database['asn'][0] = {
                             'name': 'Locally routed network',
                             'country': '*',
-                            'networks': private
+                            'networks': private,
+                            'ipnetworks': []
                         }
                         self.database['country']['*'] = [0]
                         continue
 
                     asn = int(row[1])
-                    #self.database['network'].insert(row[0], (row[0], asn, row[3]))
-                    #self.database['network'].insert(row[0], (row[0], asn, row[3]))
                     rnode = self.database['network'].add(row[0])
                     rnode.data['data'] = (row[0], asn, row[3])
-                    if asn not in self.database['asn']:
-                        self.database['asn'][asn] = {
-                            'name': row[2],
-                            'country': row[3],
-                            'networks': []
-                        }
-                    self.database['asn'][asn]['networks'].append(row[0])
-                    if row[3] not in self.database['country']:
-                        self.database['country'][row[3]] = []
-                    self.database['country'][row[3]].append(asn)
+                    # we're going to go with IPv4 only (for now?)
+                    if ':' not in row[0]:
+                        if asn not in self.database['asn']:
+                            self.database['asn'][asn] = {
+                                'name': row[2],
+                                'country': row[3],
+                                'networks': [],
+                                'ipnetworks': []
+                            }                        
+                        self.database['asn'][asn]['networks'].append(row[0])
+                        if row[3] not in self.database['country']:
+                            self.database['country'][row[3]] = []
+                        self.database['country'][row[3]].append(asn)
 
-            if self.pickle is not None:
-                with open(self.pickle, "wb") as f:
-                    pickle.dump(self.database, f)
+        # fill in the ipnetworks field for all of our data.
+        for data in self.database['asn'].values():
+            for n in data['networks']:
+                data['ipnetworks'].append(IPv4Network(n))
 
+        # write the database to the disk        
+        with open(self.filename, "wb") as f:
+            pickle.dump(self.database, f)
+
+
+    def find_asn(self, ip: str | IPv4Address):
+        """Return the (CIDR, ASN, country) for the IP or None if it doesn't exist"""
+        rnode = self.database['network'].search_best(str(ip))
+        if rnode is None:
+            return None
         else:
-            logging.debug("Loading pickled ip.guide data")
-            with open(self.pickle, "rb") as f:
-                self.database = pickle.load(f)
+            return rnode.data['data']
 
-    def find_network(self, ip):
-        """return the (cidr, asn, country) triple for the given IP, or None"""
-        #return self.database['network'].get(ip, None)
-        rnode = self.database['network'].search_best(ip)
-        return rnode.data['data']
-    
 
-    def networks_for_asn(self, asn):
-        """Return a list of networks for the ASN"""
-        if asn not in self.database['asn']:
-            return []
-        else:
-            return self.database['asn'][asn].get('networks', [])
-
-    def find_asn(self, asn):
-        """get the information for the ASN"""
+    def lookup_asn(self, asn: int):
+        """Return the information for an ASN, or None if it can't be found"""
         return self.database['asn'].get(asn, None)
-    
 
-    def find_country(self, country):
-        """Get the ASNs for a given country"""
+
+    def asn_list_for_country(self, country: str):
+        """Return a list of ASNs for the supplied country"""
         return self.database['country'].get(country, [])
 
 
-    def get_networks(self, spec):
-        """Get networks based on an IP or an ASN:id value, or a list of the aforementioned"""
+    def networks_for_asn(self, asn: int, as_ipnet: bool=False):
+        """Return a list of networks for the ASN, as strings or as IPv4Networks"""
+        if asn not in self.database['asn']:
+            return []
+        else:
+            return self.database['asn'][asn].get('ipnetworks' if as_ipnet else 'networks', [])
+
+
+    def get_networks(self, spec: list[str] | str, as_ipnet: bool=False) -> list[str | IPv4Network]:
+        """Get networks based on (an | a list of) IP or an ASN:id value.  
+        If as_ipnet is set, return them as IPv4Network objects."""
         try:
             if not isinstance(spec, list):
                 spec = [spec]
             res = []
             for s in spec:
-                if s.startswith('ASN:'):                    
+                if s.startswith('ASN:') or s.startswith('asn:'):                    
                     asn = int(s.split(':')[1])
-                    res.extend(self.networks_for_asn(asn))
+                    res.extend(self.networks_for_asn(asn, as_ipnet))
                 else:
-                    res.append(s)
+                    if as_ipnet:
+                        res.append(IPv4Network(s))
+                    else:
+                        res.append(s)
             return res
         except Exception as e:
             logging.exception(f"Could not get networks for {spec}: {e}")
-            return spec
+            return []
 
 
