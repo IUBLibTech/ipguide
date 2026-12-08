@@ -156,7 +156,7 @@ class IPGuide:
             return self.database['asn'][asn].get('ipnetworks' if as_ipnet else 'networks', [])
 
 
-    def get_networks(self, spec: Union[list[str], str], as_ipnet: bool=False) -> list[Union[str, IPv4Network]]:
+    def get_networks(self, spec, as_ipnet: bool=False):
         """Get networks based on (an | a list of) IP or an ASN:id value.  
         If as_ipnet is set, return them as IPv4Network objects."""
         try:
